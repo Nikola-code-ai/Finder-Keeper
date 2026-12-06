@@ -38,6 +38,19 @@ class Embeddings:
                 self.error = f"Embedding model could not load ({type(exc).__name__})"
                 raise
 
+    def loaded(self):
+        """Load the model on first use. Lambda skips start-up warm-up, so a request is often the first caller."""
+        try:
+            self.warmup()
+        except Exception:
+            return False
+        return True
+
+    @property
+    def available(self):
+        """Ready now, or loadable on first use when start-up warm-up is skipped and nothing has failed yet."""
+        return self.ready or (not settings.startup_tasks and self.error is None)
+
     def embed(self, texts: list[str], query=False):
         self.warmup()
         with self._lock:
