@@ -17,6 +17,19 @@ def upload(client, data, filename="note.txt", folder_id=None):
     return response.json()
 
 
+def test_cold_lambda_loads_the_model_on_first_search(client, monkeypatch):
+    # Lambda runs with STARTUP_TASKS=false, so nothing warms the model before the first request.
+    from app.config import settings
+    from app.embeddings import embeddings
+
+    monkeypatch.setattr(settings, "startup_tasks", False)
+    monkeypatch.setattr(embeddings, "ready", False)
+    assert client.get("/api/status").json()["embedding_ready"] is True
+    for path in ("/api/search", "/api/ask"):
+        assert client.post(path, json={"query": "anything"}).status_code == 200
+    assert embeddings.ready
+
+
 def test_local_owner_requires_loopback_and_known_host(client):
     assert client.get("/api/library").status_code == 200
     assert client.get("/api/library", headers={"Origin": "https://malicious.example"}).status_code == 403

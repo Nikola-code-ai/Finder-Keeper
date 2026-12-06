@@ -270,8 +270,8 @@ class FlowPatch(BaseModel):
 @router.post("/api/flows", status_code=201)
 def build_flow(payload: FlowBuildInput, owner: Owner, email: Email):
     """The Keeper reads the shelf and lays out a path. Branches are detours found by following each passage's own words."""
-    if not embeddings.ready:
-        raise HTTPException(503, "The embedding model is warming up. Please try again in a moment.")
+    if not embeddings.loaded():
+        raise HTTPException(503, embeddings.error or "The embedding model is warming up. Please try again in a moment.")
     goal = " ".join(payload.goal.split())
     from .main import search_scope
     with Session() as session:

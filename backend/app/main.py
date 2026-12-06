@@ -226,7 +226,7 @@ def status(owner: Owner):
         "mode": "local" if settings.auth_mode == "local" else "cloud",
         "storage": {"local": "Local private files", "s3": "Amazon S3"}.get(settings.storage_backend, "Google Cloud Storage"),
         "embedding_model": settings.embedding_model, "embedding_provider": settings.embedding_provider,
-        "embedding_ready": embeddings.ready, "embedding_dimensions": settings.embedding_dimensions,
+        "embedding_ready": embeddings.available, "embedding_dimensions": settings.embedding_dimensions,
         "embedding_error": embeddings.error, "auth_required": settings.auth_mode != "local",
         "document_count": docs, "chunk_count": count, "startup_error": startup_error,
         "answer_mode": "ollama-grounded" if retrieval.ollama_available else "grounded-extractive",
@@ -546,8 +546,8 @@ def retry_job(job_id: str, owner: Owner):
 
 @app.post("/api/search")
 def search_library(payload: SearchInput, owner: Owner, email: Email):
-    if not embeddings.ready:
-        raise HTTPException(503, "The embedding model is warming up. Please try again in a moment.")
+    if not embeddings.loaded():
+        raise HTTPException(503, embeddings.error or "The embedding model is warming up. Please try again in a moment.")
     with Session() as session:
         owners, scope = search_scope(session, owner, email, payload.folder_id)
     results = retrieval.search(payload.query.strip(), owners, scope, payload.limit)
@@ -556,8 +556,8 @@ def search_library(payload: SearchInput, owner: Owner, email: Email):
 
 @app.post("/api/ask")
 def ask_library(payload: SearchInput, owner: Owner, email: Email):
-    if not embeddings.ready:
-        raise HTTPException(503, "The embedding model is warming up. Please try again in a moment.")
+    if not embeddings.loaded():
+        raise HTTPException(503, embeddings.error or "The embedding model is warming up. Please try again in a moment.")
     with Session() as session:
         owners, scope = search_scope(session, owner, email, payload.folder_id)
     return retrieval.ask(payload.query.strip(), owners, scope)
