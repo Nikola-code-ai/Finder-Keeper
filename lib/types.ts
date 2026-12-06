@@ -43,3 +43,12 @@ export interface Discovery {
 export interface Status { mode: string; storage: string; embedding_model: string; embedding_ready: boolean; auth_required: boolean; [key: string]: unknown }
 export interface Job { id: string; status: string; stage: string; document_id?: string; error?: string }
 export type SearchMode = 'discover' | 'search' | 'ask';
+
+export type MarkColor = 'amber' | 'green' | 'rose' | 'blue' | 'violet';
+/** A reader's own mark in a document: private to them, remembered by quote, character offsets and page rectangles. */
+export interface Annotation {
+  id: string; document_id: string; page_number: number; kind: 'highlight' | 'note' | 'bookmark'; color: MarkColor;
+  quote: string; start_char: number | null; end_char: number | null; rects: [number, number, number, number][];
+  note: string; image: boolean; image_source: 'upload' | 'ai' | null; image_prompt: string; image_at: string | null;
+  created_at: string; updated_at: string;
+}

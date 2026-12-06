@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import './reader.css';
 import { DM_Sans, Bangers, Comic_Neue, EB_Garamond, Newsreader, Inter, JetBrains_Mono } from 'next/font/google';
 const sans = DM_Sans({ subsets: ['latin'], variable: '--font-sans' });
 const manga = Bangers({ weight: '400', subsets: ['latin'], variable: '--font-manga', display: 'swap' });

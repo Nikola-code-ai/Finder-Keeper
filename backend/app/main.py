@@ -13,11 +13,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
 
 from . import retrieval
+from .annotations import drop_image
+from .annotations import router as annotations_router
 from .acquisition import trusted_import_candidate
 from .auth import current_email, current_owner, verify_worker
 from .community import router as community_router
 from .config import settings
 from .database import (
+    Annotation,
     Candidate,
     Chunk,
     Document,
@@ -80,6 +83,8 @@ Owner = Annotated[str, Depends(current_owner)]
 Email = Annotated[str, Depends(current_email)]
 # The commons: reading flows, readers, open shelves, reviews, comments and follows.
 app.include_router(community_router)
+# The reader's own marks: highlights, notes, bookmarks and pinned pictures.
+app.include_router(annotations_router)
 
 
 @app.middleware("http")
@@ -504,6 +509,8 @@ def delete_document(document_id: str, owner: Owner):
         document.status = "deleting"
         session.execute(update(Job).where(Job.document_id == document_id, Job.owner_id == owner, Job.status.in_(["queued", "processing"])).values(status="cancelled", stage="Document removed"))
         storage.delete(document.storage_key)
+        for annotation in session.scalars(select(Annotation).where(Annotation.document_id == document_id, Annotation.image_key.is_not(None))).all():
+            drop_image(annotation)
         session.delete(document)
     return {"deleted": True}
 

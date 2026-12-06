@@ -294,14 +294,14 @@
 .shell :global(.view-toggle) { padding: 0; border: 1px solid #4d4a42; border-radius: 1px; background: transparent; }
 .shell :global(.view-toggle button) { border-radius: 0; color: #4d4a42; font-family: var(--font-academic), serif; font-variant-caps: small-caps; letter-spacing: .04em; font-size: 13px; }
 .shell :global(.view-toggle button.active) { background: #2a2a26; color: #efe9da; box-shadow: none; }
-.shell :global(.reader-split) { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.shell :global(.reader-shell) { --rd-surface: #efe9da; --rd-line: #4d4a42; --rd-ink: #2a2a26; --rd-dim: #4d4a42; --rd-accent: #9c3b2c; --rd-field: #fbf8ef; --rd-hover: #e7e1cf; }
 .shell :global(.reader-content) { border-radius: 1px; background: #d9d0b6; }
 .shell :global(.readable-text) { border-radius: 1px; color: #2a2a26; font: 400 17px/1.7 var(--font-academic), Georgia, serif; }
-.shell :global(.readable-text mark) { background: #e3c9b8; }
-.shell :global(.pdf-highlight) { background: #9c3b2c33; }
+.shell :global(.readable-text mark.matched-text) { background: #e3c9b8; }
+.shell :global(.pdf-highlight.matched) { background: #9c3b2c33; }
 .shell :global(.source-link) { color: #2a2a26; font-family: var(--font-academic), serif; font-style: italic; }
 /* The register: ask about what you are reading without leaving it. */
-.shell :global(.register) { position: sticky; top: 0; padding: 14px 16px 16px; border: 1px solid #4d4a42; background: #efe9da; background-image: repeating-linear-gradient(transparent 0 27px, #2a2a2618 27px 28px); box-shadow: 0 2px 5px #1a1f1530; }
+.shell :global(.reader-side) { border-radius: 1px; background-image: repeating-linear-gradient(transparent 0 27px, #2a2a2618 27px 28px); box-shadow: 0 2px 5px #1a1f1530; }
 .shell :global(.register h4) { margin: 0 0 8px; font: 500 14px/1.2 var(--font-academic), serif; font-variant-caps: small-caps; letter-spacing: .05em; color: #4d4a42; }
 .shell :global(.register form) { display: flex; gap: 8px; align-items: center; }
 .shell :global(.register input) { flex: 1; min-width: 0; padding: 6px 0; border: 0; border-bottom: 1px solid #4d4a42; background: transparent; font: italic 400 17px/1.3 var(--font-academic), serif; color: #2a2a26; outline: none; }
@@ -328,5 +328,5 @@
 .shell :global(.drop-overlay) { inset: 14px; border: 2px dashed #efe9da; border-radius: 1px; background: #35503aee; backdrop-filter: none; color: #efe9da; }
 .shell :global(.drop-overlay h2) { color: #efe9da; }
 .shell :global(.drop-overlay p) { color: #d9d0b6; font-family: var(--font-academic), serif; }
-@media (max-width: 900px) { .shell :global(.reader-split) { grid-template-columns: 1fr; } .shell :global(.register) { position: static; } }
+
 @media (max-width: 760px) { .shell :global(.activity-bar), .shell :global(.toast) { top: 60px; right: 10px; left: 10px; max-width: none; min-width: 0; } }

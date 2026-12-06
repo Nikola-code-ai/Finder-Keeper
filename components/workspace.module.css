@@ -452,14 +452,14 @@
 .shell :global(.view-toggle) { padding: 3px; border: 1px solid rgba(237, 234, 228, .15); border-radius: 10px; background: #0b0e14; }
 .shell :global(.view-toggle button) { border-radius: 7px; color: #a8afbc; font-size: 12.5px; }
 .shell :global(.view-toggle button.active) { background: #1b2330; color: #edeae4; box-shadow: none; }
-.shell :global(.reader-split) { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+.shell :global(.reader-shell) { --rd-surface: #161d28; --rd-line: rgba(237, 234, 228, .12); --rd-ink: #edeae4; --rd-dim: #828b9a; --rd-accent: #e89b53; --rd-field: #0b0e14; --rd-hover: #1b2330; --mk-alpha: .34; }
 .shell :global(.reader-content) { border-radius: 14px; background: #0b0e14; }
 .shell :global(.readable-text) { border-radius: 10px; background: #11161f; color: #d7d3cb; font: 400 18px/1.75 var(--font-newsreader), Georgia, serif; }
-.shell :global(.readable-text mark) { background: rgba(232, 155, 83, .25); color: #fff1e0; }
-.shell :global(.pdf-highlight) { background: rgba(232, 155, 83, .35); }
+.shell :global(.readable-text mark.matched-text) { background: rgba(232, 155, 83, .25); color: #fff1e0; }
+.shell :global(.reader-content:not([data-theme=paper]):not([data-theme=sepia]) .readable-text mark.user-mark) { color: #fff6ea; }
+.shell :global(.pdf-highlight.matched) { background: rgba(232, 155, 83, .35); }
 .shell :global(.pdf-loading) { background: rgba(11, 14, 20, .9); color: #a8afbc; }
 .shell :global(.source-link) { color: #e89b53; }
-.shell :global(.register) { position: sticky; top: 0; padding: 16px; border: 1px solid rgba(237, 234, 228, .12); border-radius: 14px; background: #161d28; }
 .shell :global(.register h4) { margin: 0 0 10px; font: italic 400 18px/1.2 var(--font-newsreader), Georgia, serif; color: #edeae4; }
 .shell :global(.register form) { display: flex; gap: 8px; align-items: center; }
 .shell :global(.register input) { flex: 1; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid rgba(237, 234, 228, .15); border-radius: 9px; background: #0b0e14; color: #edeae4; font-size: 13.5px; outline: none; }
@@ -486,4 +486,3 @@
 .shell :global(.activity-bar.has-error) { border-color: rgba(242, 135, 154, .4); color: #f7c3cd; }
 .shell :global(.drop-overlay) { border: 2px dashed rgba(232, 155, 83, .6); border-radius: 22px; background: rgba(11, 14, 20, .88); color: #e89b53; }
 .shell :global(.drop-overlay p) { color: #a8afbc; }
-@media (max-width: 900px) { .shell :global(.reader-split) { grid-template-columns: 1fr; } .shell :global(.register) { position: static; } }
