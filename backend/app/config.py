@@ -44,6 +44,14 @@ class Settings(BaseSettings):
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:3b"
     ollama_enabled: bool = True
+    # Pictures drawn for a passage in the reader: "bedrock" (in AWS_REGION), "openai" (any OpenAI-compatible
+    # images endpoint), or empty to allow uploaded pictures only.
+    image_provider: str = ""
+    image_model: str = ""
+    image_api_url: str = "https://api.openai.com/v1"
+    image_api_key: str = ""
+    max_image_mb: int = 4
+    max_images_per_hour: int = 20
 
     @property
     def db_url(self):
@@ -83,6 +91,8 @@ class Settings(BaseSettings):
                 raise RuntimeError("Production requires an SQS queue or a Cloud Tasks queue, identity, and worker URL")
         if self.storage_backend not in {"local", "gcs", "s3"}:
             raise RuntimeError("STORAGE_BACKEND must be local, gcs or s3")
+        if self.image_provider not in {"", "bedrock", "openai"}:
+            raise RuntimeError("IMAGE_PROVIDER must be bedrock, openai or empty")
         if self.embedding_provider not in {"fastembed", "vertex"}:
             raise RuntimeError("EMBEDDING_PROVIDER must be fastembed or vertex")
         if self.embedding_provider == "vertex" and self.embedding_model.startswith("BAAI/"):

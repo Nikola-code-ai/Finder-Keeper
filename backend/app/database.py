@@ -187,6 +187,34 @@ class Chunk(Base):
     embedding_model: Mapped[str] = mapped_column(String(200))
 
 
+class Annotation(Base):
+    """A reader's own mark in a document: a highlight, a note, a bookmark, or a picture pinned to a passage.
+
+    Marks are private to the reader who made them, even in a collection a friend lent. A passage is remembered three
+    ways so it survives switching between the original and the readable text: the quoted words, character offsets
+    into the page's extracted text, and rectangles on the rendered page as fractions of its width and height.
+    """
+    __tablename__ = "annotations"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    page_number: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(20), default="highlight")
+    color: Mapped[str] = mapped_column(String(20), default="amber")
+    quote: Mapped[str] = mapped_column(Text, default="")
+    start_char: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    end_char: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rects: Mapped[list] = mapped_column(JSON, default=list)
+    note: Mapped[str] = mapped_column(Text, default="")
+    image_key: Mapped[str | None] = mapped_column(String(700), nullable=True)
+    image_mime: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    image_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    image_prompt: Mapped[str] = mapped_column(Text, default="")
+    image_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
 class Job(Base):
     __tablename__ = "jobs"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)

@@ -1,0 +1,173 @@
+/* The reader: zoom, full screen, page colours, the marker, the margin of notes, and pictures pinned to passages.
+   Colours come from --rd-* tokens so each room (classic, the Stitch workspace, the herbarium shop) can set its own. */
+.reader-shell {
+  --rd-surface: #f3f3f3; --rd-line: #e1e1e1; --rd-ink: #555; --rd-dim: #8c8c8c; --rd-accent: #a15c0c; --rd-field: #fff; --rd-hover: #e9e9e9;
+  --mk-amber: 245 184 60; --mk-green: 112 196 112; --mk-rose: 238 130 160; --mk-blue: 110 168 236; --mk-violet: 176 140 240; --mk-alpha: .42;
+  position: relative;
+}
+
+/* Toolbar */
+.reader-shell .reader-toolbar { flex-wrap: wrap; gap: 10px 14px; }
+.reader-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.reader-tools .icon-button { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; }
+.reader-tools .icon-button.on { color: var(--rd-accent); background: color-mix(in srgb, var(--rd-accent) 14%, transparent); }
+.zoom-level { min-width: 46px; padding: 4px 6px; border-radius: 7px; text-align: center; font: 500 12px/1.4 var(--font-mono, ui-monospace), monospace; color: var(--rd-dim); font-variant-numeric: tabular-nums; }
+button.zoom-level:hover { background: var(--rd-hover); color: var(--rd-ink); }
+.theme-select { height: 32px; margin: 0 4px; padding: 0 6px; border: 1px solid var(--rd-line); border-radius: 8px; background: var(--rd-field); color: var(--rd-ink); font-size: 12px; }
+.page-input { min-width: 3ch; padding: 3px 4px; border: 1px solid var(--rd-line); border-radius: 6px; background: var(--rd-field); color: var(--rd-ink); text-align: center; font: inherit; font-variant-numeric: tabular-nums; }
+.page-input:focus { outline: 2px solid var(--rd-accent); outline-offset: 1px; }
+.reader-resumed { margin: -6px 0 12px; font-size: 12px; color: var(--rd-dim); }
+
+/* Layout: the page and the margin */
+.reader-split.with-side { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.reader-shell .reader-content { position: relative; max-height: 68dvh; overscroll-behavior: contain; }
+.reader-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; max-height: 68dvh; overflow: auto; padding: 14px; border: 1px solid var(--rd-line); border-radius: 14px; background: var(--rd-surface); color: var(--rd-ink); }
+.side-tabs { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--rd-line); border-radius: 10px; background: var(--rd-field); }
+.side-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 6px; border-radius: 7px; font-size: 12.5px; color: var(--rd-dim); }
+.side-tabs button.active { background: var(--rd-hover); color: var(--rd-ink); }
+.side-tabs small { padding: 0 6px; border-radius: 99px; background: color-mix(in srgb, var(--rd-accent) 18%, transparent); color: var(--rd-accent); font-size: 10.5px; line-height: 17px; }
+.reader-side .register { position: static; padding: 0; border: 0; background: none; box-shadow: none; }
+
+/* Full screen: the dialog takes the whole screen and the page fills what the toolbar leaves. */
+.dialog:has(.reader-shell.is-full) { overflow: hidden; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border: 0; }
+.dialog:has(.reader-shell.is-full) .dialog-inner { height: 100%; display: flex; flex-direction: column; padding: 12px 18px 14px; }
+.dialog:has(.reader-shell.is-full) .dialog-heading { margin-bottom: 4px; }
+.dialog:has(.reader-shell.is-full) .dialog-heading h2 { font-size: 18px; }
+.reader-shell.is-full { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.reader-shell.is-full .reader-meta, .reader-shell.is-full .matched-passage, .reader-shell.is-full .section-jump { display: none; }
+.reader-shell.is-full .reader-toolbar { margin: 0 0 10px; }
+.reader-shell.is-full .reader-split { flex: 1; min-height: 0; }
+.reader-shell.is-full .reader-split:not(.with-side) { display: flex; }
+.reader-shell.is-full .reader-split:not(.with-side) .reader-content { flex: 1; }
+.reader-shell.is-full .reader-content, .reader-shell.is-full .reader-side { height: 100%; max-height: none; }
+
+/* Page colours */
+.reader-shell .reader-content[data-theme=paper] { background: #e6e3dc; }
+.reader-shell .reader-content[data-theme=paper] .readable-text { background: #fffdf8; color: #2b2a27; }
+.reader-shell .reader-content[data-theme=sepia] { background: #ddd0b3; }
+.reader-shell .reader-content[data-theme=sepia] .readable-text { background: #f4ecd8; color: #5b4636; }
+.reader-shell .reader-content[data-theme=sepia] .pdf-page canvas { filter: sepia(.4) brightness(.97); }
+.reader-shell .reader-content[data-theme=night] { background: #050608; }
+.reader-shell .reader-content[data-theme=night] .readable-text { background: #14171c; color: #cbc6bc; }
+.reader-shell .reader-content[data-theme=night] .pdf-page canvas { filter: invert(.88) hue-rotate(180deg) contrast(.92); }
+.reader-shell .reader-content[data-theme=night] .pdf-highlight { mix-blend-mode: screen; }
+.reader-shell .readable-text { max-width: 68ch; line-height: 1.75; transition: font-size .15s; }
+.reader-shell .readable-text.wide { max-width: 96ch; }
+
+/* The PDF page: canvas, highlights, then pdf.js's transparent text layer on top so words can be selected. */
+.reader-shell .pdf-page { position: relative; }
+.reader-shell .pdf-highlight-layer { z-index: 1; }
+.reader-shell .pdf-highlight { border-radius: 2px; mix-blend-mode: multiply; background: rgb(var(--mk-amber) / var(--mk-alpha)); }
+.reader-shell .pdf-highlight[data-color=green] { background: rgb(var(--mk-green) / var(--mk-alpha)); }
+.reader-shell .pdf-highlight[data-color=rose] { background: rgb(var(--mk-rose) / var(--mk-alpha)); }
+.reader-shell .pdf-highlight[data-color=blue] { background: rgb(var(--mk-blue) / var(--mk-alpha)); }
+.reader-shell .pdf-highlight[data-color=violet] { background: rgb(var(--mk-violet) / var(--mk-alpha)); }
+.reader-shell .pdf-highlight.focused { --mk-alpha: .62; box-shadow: 0 2px 0 rgb(var(--mk-amber)); }
+.reader-shell .pdf-highlight.matched { background: rgb(var(--mk-amber) / .22); border-bottom: 2px solid rgb(var(--mk-amber)); }
+.reader-shell .pdf-highlight.found { background: rgb(255 214 0 / .55); }
+.textLayer { position: absolute; inset: 0; z-index: 2; overflow: clip; opacity: 1; line-height: 1; text-align: initial; letter-spacing: normal; word-spacing: normal; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; color-scheme: only light;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.textLayer .markedContent { display: contents; }
+.textLayer span[role=img] { user-select: none; cursor: default; }
+.textLayer ::selection { background: rgb(0 90 255 / .25); color: transparent; }
+.textLayer br::selection { background: transparent; }
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+.textLayer.selecting .endOfContent { top: 0; }
+
+/* Marks in the readable text */
+.readable-text mark { color: inherit; border-radius: 2px; padding: 1px 0; }
+.readable-text mark.user-mark { cursor: pointer; background: rgb(var(--mk-amber) / var(--mk-alpha)); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.readable-text mark.user-mark[data-color=green] { background: rgb(var(--mk-green) / var(--mk-alpha)); }
+.readable-text mark.user-mark[data-color=rose] { background: rgb(var(--mk-rose) / var(--mk-alpha)); }
+.readable-text mark.user-mark[data-color=blue] { background: rgb(var(--mk-blue) / var(--mk-alpha)); }
+.readable-text mark.user-mark[data-color=violet] { background: rgb(var(--mk-violet) / var(--mk-alpha)); }
+.readable-text mark.user-mark[data-note=true] { text-decoration: underline dotted 1.5px; text-underline-offset: 4px; }
+.readable-text mark.user-mark.focused { --mk-alpha: .6; text-decoration: underline solid 2px; text-underline-offset: 4px; }
+.readable-text mark.matched-text:not(.user-mark) { background: rgb(var(--mk-amber) / .2); border-bottom: 2px solid rgb(var(--mk-amber)); }
+.readable-text mark.find-hit { background: rgb(255 214 0 / .6); color: #1d1a10; }
+
+/* The marker that appears over a selection */
+.mark-popover { position: fixed; z-index: 50; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 2px; padding: 5px; border: 1px solid var(--rd-line); border-radius: 12px; background: var(--rd-field); color: var(--rd-ink); box-shadow: 0 10px 34px rgb(0 0 0 / .28); animation: pop-in .14s ease-out; }
+.mark-popover.below { transform: translate(-50%, 0); }
+@keyframes pop-in { from { opacity: 0; translate: 0 4px; } }
+.mark-popover > button { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 9px; border-radius: 8px; font-size: 12.5px; color: var(--rd-ink); white-space: nowrap; }
+.mark-popover > button:hover { background: var(--rd-hover); }
+.popover-swatches { display: flex; gap: 5px; padding: 0 6px 0 4px; margin-right: 2px; border-right: 1px solid var(--rd-line); }
+.popover-swatches button, .mark-colors button { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; background: rgb(var(--mk-amber)); }
+.mark-colors button { width: 13px; height: 13px; border-width: 1.5px; }
+:is(.popover-swatches, .mark-colors) button[data-color=green] { background: rgb(var(--mk-green)); }
+:is(.popover-swatches, .mark-colors) button[data-color=rose] { background: rgb(var(--mk-rose)); }
+:is(.popover-swatches, .mark-colors) button[data-color=blue] { background: rgb(var(--mk-blue)); }
+:is(.popover-swatches, .mark-colors) button[data-color=violet] { background: rgb(var(--mk-violet)); }
+.popover-swatches button:hover { transform: scale(1.12); }
+.mark-colors button[aria-pressed=true] { border-color: var(--rd-ink); }
+
+/* The margin: notes, bookmarks, find */
+.reader-notes, .find-panel { display: flex; flex-direction: column; gap: 10px; }
+.notes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.notes-head .view-toggle button { font-size: 11.5px; }
+.add-note { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 9px; border: 1px dashed var(--rd-line); border-radius: 10px; font-size: 12.5px; color: var(--rd-dim); }
+.add-note:hover { border-color: var(--rd-accent); color: var(--rd-accent); }
+.notes-empty { font-size: 12.5px; line-height: 1.6; color: var(--rd-dim); }
+.bookmark-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--rd-accent); }
+.bookmark-row button { min-width: 28px; padding: 2px 7px; border: 1px solid var(--rd-line); border-radius: 99px; font: 500 11px/1.5 var(--font-mono, ui-monospace), monospace; color: var(--rd-ink); }
+.bookmark-row button.active, .bookmark-row button:hover { border-color: var(--rd-accent); color: var(--rd-accent); }
+.mark-list { display: flex; flex-direction: column; gap: 10px; }
+.mark-card { --mk: var(--mk-amber); display: flex; flex-direction: column; gap: 8px; padding: 10px 11px 11px; border: 1px solid var(--rd-line); border-radius: 10px; background: var(--rd-field); scroll-margin: 12px; transition: box-shadow .2s; }
+.mark-card[data-color=green] { --mk: var(--mk-green); }
+.mark-card[data-color=rose] { --mk: var(--mk-rose); }
+.mark-card[data-color=blue] { --mk: var(--mk-blue); }
+.mark-card[data-color=violet] { --mk: var(--mk-violet); }
+.mark-card.focused { box-shadow: 0 0 0 2px color-mix(in srgb, var(--rd-accent) 55%, transparent); }
+.mark-card header { display: flex; align-items: center; gap: 8px; }
+.mark-go { font: 500 11px/1.4 var(--font-mono, ui-monospace), monospace; color: var(--rd-accent); text-transform: capitalize; }
+.mark-kind { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--rd-dim); }
+.mark-colors { display: flex; gap: 4px; margin-left: auto; }
+.mark-delete { width: 26px; height: 26px; display: grid; place-items: center; }
+.mark-card blockquote { margin: 0; padding: 0; width: fit-content; background: rgb(var(--mk) / var(--mk-alpha)); box-decoration-break: clone; -webkit-box-decoration-break: clone; font: italic 400 14.5px/1.5 var(--font-newsreader, Georgia), Georgia, serif; color: var(--rd-ink); cursor: pointer; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.mark-card textarea, .mark-draw textarea { width: 100%; resize: vertical; padding: 7px 9px; border: 1px solid var(--rd-line); border-radius: 8px; background: transparent; color: var(--rd-ink); font: 400 13px/1.5 var(--font-inter, var(--sans, system-ui)), system-ui, sans-serif; }
+.mark-card textarea:focus, .mark-draw textarea:focus { outline: none; border-color: var(--rd-accent); }
+.mark-saving { margin-top: -4px; font-size: 11px; color: var(--rd-dim); }
+.mark-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.mark-actions button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border: 1px solid var(--rd-line); border-radius: 8px; font-size: 12px; color: var(--rd-ink); }
+.mark-actions button:hover:not(:disabled) { border-color: var(--rd-accent); color: var(--rd-accent); }
+.mark-draw { display: flex; flex-direction: column; gap: 8px; }
+.mark-draw label { display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: var(--rd-dim); }
+.mark-draw-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.mark-primary { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 9px; background: var(--rd-accent); color: var(--rd-field); font-size: 12.5px; font-weight: 500; }
+.mark-picture { display: flex; flex-direction: column; gap: 6px; }
+.mark-picture-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--rd-dim); }
+.picture-frame { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 8px; background: var(--rd-hover); color: var(--rd-dim); cursor: zoom-in; }
+.picture-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.picture-frame.loading { cursor: default; }
+.picture-badge { position: absolute; top: 6px; left: 6px; display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 99px; background: rgb(0 0 0 / .6); color: #fff; font: 500 10px/1.4 var(--font-mono, ui-monospace), monospace; }
+.find-form { display: flex; gap: 8px; }
+.find-form input { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--rd-line); border-radius: 9px; background: var(--rd-field); color: var(--rd-ink); font-size: 13.5px; }
+.find-form input:focus { outline: none; border-color: var(--rd-accent); }
+.find-form button { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 9px; background: color-mix(in srgb, var(--rd-accent) 16%, transparent); color: var(--rd-accent); }
+.find-results { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.find-results button { width: 100%; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border: 1px solid var(--rd-line); border-radius: 9px; background: var(--rd-field); text-align: left; font-size: 12.5px; line-height: 1.45; color: var(--rd-ink); }
+.find-results button.active, .find-results button:hover { border-color: var(--rd-accent); }
+.find-results b { font: 500 11px/1.4 var(--font-mono, ui-monospace), monospace; color: var(--rd-accent); text-transform: capitalize; }
+.find-results mark { background: rgb(255 214 0 / .5); color: inherit; border-radius: 2px; }
+
+/* Pictures pinned to the page, under it, and the enlarged view */
+.pinned-pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; max-width: 900px; margin: 16px auto 4px; }
+.pinned-pictures figure { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.pinned-pictures figcaption button { text-align: left; font: italic 400 13px/1.45 var(--font-newsreader, Georgia), Georgia, serif; color: var(--rd-dim); }
+.pinned-pictures figcaption button:hover { color: var(--rd-ink); }
+.picture-lightbox { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 40px; background: rgb(5 7 10 / .86); cursor: zoom-out; }
+.picture-lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: 0 30px 90px rgb(0 0 0 / .6); cursor: default; }
+.picture-lightbox .icon-button { position: absolute; top: 16px; right: 16px; color: #fff; }
+
+@media (max-width: 900px) {
+  .reader-split.with-side { grid-template-columns: 1fr; }
+  .reader-side { position: static; max-height: none; }
+  .reader-tools { margin-left: 0; width: 100%; justify-content: space-between; }
+  .reader-shell .reader-content { max-height: 62dvh; }
+  .reader-shell.is-full .reader-split.with-side { grid-template-rows: minmax(0, 1fr) auto; }
+  .reader-shell.is-full .reader-side { height: auto; max-height: 38dvh; }
+}
+@media (prefers-reduced-motion: reduce) { .mark-popover { animation: none; } .reader-shell .readable-text { transition: none; } }
