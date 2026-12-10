@@ -5,13 +5,13 @@
 import { useMemo, type ReactNode } from 'react';
 import { ArrowRight, Check, GitFork } from 'lucide-react';
 import { isCheckable, layoutFlow, NODE, progressOf, readingOrder } from '@/lib/flow-layout';
-import { authorsLine, KIND_LABEL } from '@/lib/commons';
+import { authorsLine, KIND_LABEL, readingLength } from '@/lib/commons';
 import type { FlowGraph, FlowStep } from '@/lib/types';
 import s from './commons.module.css';
 
 function subline(step: FlowStep) {
   if (step.kind === 'read') return [authorsLine(step.document, ''), step.location].filter(Boolean).join(' · ') || 'A reading';
-  if (step.kind === 'choice') return 'Two ways on';
+  if (step.kind === 'choice') return 'Optional side reading';
   if (step.kind === 'synthesize') return 'Ask the library';
   if (step.kind === 'start') return 'Where the path begins';
   return 'A note to yourself';
@@ -33,7 +33,7 @@ export function FlowMap({ graph, done, selected, onSelect }: { graph: FlowGraph;
         const step = n.step, ticked = progress.done.has(step.id), open = progress.available.has(step.id), next = progress.next.includes(step.id);
         return <button key={step.id} type="button" className={s.node} data-kind={step.kind} data-done={ticked} data-open={open} data-next={next} data-detour={!!step.detour} aria-pressed={selected === step.id}
           aria-label={`${KIND_LABEL[step.kind]}: ${step.title}${ticked ? ', done' : ''}`} style={{ left: n.x, top: n.y, width: NODE.w, height: NODE.h }} onClick={() => onSelect(step.id)}>
-          <span className={s.nodeKind}>{step.kind === 'choice' ? <GitFork size={11} aria-hidden="true" /> : null}{KIND_LABEL[step.kind]}{step.detour ? ' · detour' : ''}</span>
+          <span className={s.nodeKind}>{step.kind === 'choice' ? <GitFork size={11} aria-hidden="true" /> : null}{KIND_LABEL[step.kind]}{step.detour ? ' · optional' : ''}</span>
           <strong className={s.nodeTitle}>{step.title}</strong>
           <small className={s.nodeSub}>{subline(step)}</small>
           {isCheckable(step) && <span className={s.tick} aria-hidden="true">{ticked ? <Check size={12} strokeWidth={3} /> : null}</span>}
@@ -45,7 +45,7 @@ export function FlowMap({ graph, done, selected, onSelect }: { graph: FlowGraph;
 
 export function FlowLegend() {
   return <div className={s.legend} aria-hidden="true">
-    <span><i data-kind="read" /> Main path</span><span><i data-kind="detour" /> Detour</span><span><i data-kind="choice" /> Fork</span><span><i data-kind="done" /> Done</span><span><i data-kind="next" /> Next up</span>
+    <span><i data-kind="read" /> Reading</span><span><i data-kind="detour" /> Side reading</span><span><i data-kind="choice" /> Fork</span><span><i data-kind="done" /> Done</span><span><i data-kind="next" /> Next up</span>
   </div>;
 }
 
@@ -74,12 +74,14 @@ export function StepDetail({ graph, step, done, canTick, onToggle, onSelect, chi
   const exits = graph.edges.filter(e => e.from === step.id).map(e => ({ label: e.label, target: graph.steps.find(st => st.id === e.to) })).filter(e => e.target);
   return <article className={s.detail} aria-live="polite">
     <header className={s.detailHead}>
-      <div className={s.badges}><span className={s.kindBadge} data-kind={step.kind}>{KIND_LABEL[step.kind]}</span>{step.detour && <span className={s.kindBadge} data-kind="detour">Detour</span>}{done && <span className={s.kindBadge} data-kind="done"><Check size={11} /> Done</span>}</div>
+      <div className={s.badges}><span className={s.kindBadge} data-kind={step.kind}>{KIND_LABEL[step.kind]}</span>{step.detour && <span className={s.kindBadge} data-kind="detour">Optional</span>}{done && <span className={s.kindBadge} data-kind="done"><Check size={11} /> Done</span>}</div>
       <h3>{step.title}</h3>
-      {doc && <p className={s.muted}>{[authorsLine(doc), doc.year, step.location, doc.license].filter(Boolean).join(' · ')}</p>}
+      {doc && <p className={s.muted}>{[authorsLine(doc), doc.year, doc.license].filter(Boolean).join(' · ')}</p>}
     </header>
+    {step.kind === 'read' && step.location && <p className={s.span}><strong>{step.location}</strong>{step.page_to && step.page_to > (step.page || 0) ? <span>{readingLength(step)}</span> : null}</p>}
     {step.note && <p className={s.why}>{step.note}</p>}
-    {step.excerpt && <blockquote className={s.excerpt}>“{step.excerpt}”</blockquote>}
+    {step.asks && step.asks.length > 0 && <div className={s.asks}><span>Read it to answer</span><ul>{step.asks.map(ask => <li key={ask}>{ask}</li>)}</ul></div>}
+    {step.excerpt && <figure className={s.taste}><figcaption>A taste of it</figcaption><blockquote className={s.excerpt}>“{step.excerpt}”</blockquote></figure>}
     {step.kind === 'choice' && exits.length > 0 && <div className={s.exits}>{exits.map((e, i) => <button key={i} type="button" onClick={() => onSelect(e.target!.id)}><span>{e.label || 'Then'}</span><strong>{e.target!.title}</strong><ArrowRight size={14} /></button>)}</div>}
     <div className={s.actions}>
       {children}

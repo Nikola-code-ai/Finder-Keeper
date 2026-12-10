@@ -57,7 +57,7 @@ export default function PublicFlow({ id }: { id: string }) {
           <h1>{flow.title}</h1>
           <p className={s.goalLine}><Sparkles size={13} aria-hidden="true" /> {flow.goal}</p>
           {flow.description && <p className={s.muted}>{flow.description}</p>}
-          <p className={s.metaLine}><span>By {flow.author.handle ? <a href={`/u/${flow.author.handle}`}>{flow.author.display_name}</a> : flow.author.display_name}{flow.published_at ? ` · published ${ago(flow.published_at)}` : ''}</span><span>{flow.step_count} steps · {flow.graph.steps.filter(st => st.kind === 'choice').length} forks · <Users size={12} aria-hidden="true" /> {flow.reader_count} {flow.reader_count === 1 ? 'reader' : 'readers'}</span></p>
+          <p className={s.metaLine}><span>By {flow.author.handle ? <a href={`/u/${flow.author.handle}`}>{flow.author.display_name}</a> : flow.author.display_name}{flow.published_at ? ` · published ${ago(flow.published_at)}` : ''}</span><span>{flow.graph.steps.filter(st => st.kind === 'read' && !st.detour).length} readings · {flow.graph.steps.filter(st => st.kind === 'choice').length} optional · <Users size={12} aria-hidden="true" /> {flow.reader_count} {flow.reader_count === 1 ? 'reader' : 'readers'}</span></p>
         </div>
         <div className={s.flowTools}>{mine && <a className={s.ghost} href="/?view=flows">Open in your Flows</a>}</div>
       </header>

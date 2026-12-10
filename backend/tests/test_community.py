@@ -127,3 +127,47 @@ def test_comments_hang_under_open_things_and_the_feed_tells_the_story(client):
     as_me()
     client.delete(f"/api/flows/{flow['id']}")
     assert client.get(f"/api/community/comments/flow/{flow['id']}").status_code == 404
+
+
+def test_the_public_library_lists_every_open_shelf_and_lends_out_copies(client):
+    from app.database import Document, Session
+    folder = client.post("/api/folders", json={"name": "Reef shelf"}).json()
+    kept = upload(client, b"Parrotfish graze the reef flat every morning and keep the turf algae short so coral can recover.", "parrotfish.txt", folder_id=folder["id"])["document"]
+    closed = upload(client, b"A copyrighted essay on kelp forests and the urchins that mow them down.", "kelp.txt", folder_id=folder["id"])["document"]
+    private = upload(client, b"A private note on whale song that sits on no shelf at all.", "whales.txt")["document"]
+    with Session.begin() as session:
+        session.get(Document, kept["id"]).license = "CC BY 4.0"
+    assert client.get("/api/community/library").json() == {"works": [], "total": 0, "shelves": []}
+    client.post(f"/api/folders/{folder['id']}/publish", json={"published": True, "description": "Reef reading."})
+
+    listed = client.get("/api/community/library").json()
+    assert [work["id"] for work in listed["works"]] == [kept["id"], closed["id"]] and listed["total"] == 2, "openly readable works come first; the private note is absent"
+    assert private["id"] not in {work["id"] for work in listed["works"]}
+    assert listed["works"][0]["readable"] and listed["works"][0]["yours"] and listed["works"][0]["shelf"]["name"] == "Reef shelf"
+    assert [shelf["id"] for shelf in listed["shelves"]] == [folder["id"]]
+    found = client.get("/api/community/library?q=parrotfish").json()
+    assert [work["id"] for work in found["works"]] == [kept["id"]] and found["shelves"] == []
+    assert client.get("/api/community/library?q=cathedral").json()["works"] == []
+
+    app.dependency_overrides[current_owner] = lambda: "friend-uid"
+    app.dependency_overrides[current_email] = lambda: "friend@example.org"
+    assert client.get("/api/community/library").json()["works"][0]["kept"] is False
+    assert client.post(f"/api/community/documents/{closed['id']}/keep").status_code == 404, "a work without an open licence is found, not copied"
+    assert client.post(f"/api/community/documents/{private['id']}/keep").status_code == 404
+    copy = client.post(f"/api/community/documents/{kept['id']}/keep")
+    assert copy.status_code == 201 and copy.json()["already"] is False
+    mine = copy.json()["document"]
+    assert mine["id"] != kept["id"] and mine["status"] == "ready" and mine["folder_id"] is None
+    again = client.post(f"/api/community/documents/{kept['id']}/keep").json()
+    assert again["already"] is True and again["document"]["id"] == mine["id"]
+    assert [doc["id"] for doc in client.get("/api/library").json()["documents"]] == [mine["id"]]
+    assert client.get(f"/api/documents/{mine['id']}").json()["pages"][0]["text"].startswith("Parrotfish")
+    assert client.get(f"/api/documents/{mine['id']}/file").status_code == 200
+    assert client.post("/api/search", json={"query": "parrotfish grazing keeps algae short"}).json()["results"][0]["document"]["id"] == mine["id"], "the copy is searchable at once, without re-indexing"
+    assert client.get("/api/community/library").json()["works"][0]["kept"] is True
+    # The copy is the friend's own: the lender removing theirs does not take it away.
+    app.dependency_overrides.clear()
+    assert client.delete(f"/api/documents/{kept['id']}").json()["deleted"]
+    app.dependency_overrides[current_owner] = lambda: "friend-uid"
+    app.dependency_overrides[current_email] = lambda: "friend@example.org"
+    assert client.get(f"/api/documents/{mine['id']}/file").status_code == 200

@@ -145,3 +145,69 @@ def test_the_planner_is_grounded_in_the_passages_it_is_handed():
     assert plan("anything", ["me"], None, search=lambda *a, **k: []) is None
     assert distinctive_terms("Parrotfish graze the reef and parrotfish keep algae short; grazing shapes the reef flat.", {"reef"})[0] == "parrotfish"
     assert validate_graph({"steps": [{"id": "a", "kind": "read", "title": "A", "note": "n", "document": {"id": "d", "title": "D", "secret": 1}}], "edges": []})["steps"][0]["document"] == {"id": "d", "title": "D", "authors": None, "year": None, "kind": None, "page_count": None, "license": None, "source_url": None, "is_starter": None}
+
+
+def test_a_reading_is_a_stretch_of_a_book_and_questions_set_the_order():
+    from app.flows import reading_range, span_label
+    book = {"id": "b1", "title": "Reef Ecology", "authors": [], "year": None, "kind": "PDF", "page_count": 300, "license": None, "source_url": None, "is_starter": False}
+    primer = {"id": "b2", "title": "An Introduction to Coral", "authors": [], "year": None, "kind": "PDF", "page_count": 6, "license": None, "source_url": None, "is_starter": False}
+    chapters = {"id": "b3", "title": "Fish of the Reef", "authors": [], "year": None, "kind": "EPUB", "page_count": 20, "license": None, "source_url": None, "is_starter": False}
+    hit = lambda doc, page, score, text="Coral and parrotfish and bleaching recovery on the reef.": {"document": doc, "page_number": page, "score": score, "excerpt": text, "passage": text, "match_type": "semantic", "location_label": f"Page {page}"}  # noqa: E731
+
+    # The strong passages sit on pages 40-44; the stray one on page 200 does not stretch the reading across the book.
+    start, end = reading_range({"doc": book, "hits": [hit(book, 41, .9), hit(book, 43, .85), hit(book, 44, .8), hit(book, 200, .75), hit(book, 120, .4)]})
+    assert (start, end) == (40, 47) and span_label(book, start, end) == "Pages 40–47"
+    assert reading_range({"doc": primer, "hits": [hit(primer, 3, .9)]}) == (1, 6) and span_label(primer, 1, 6) == "Whole document, 6 pages"
+    assert reading_range({"doc": chapters, "hits": [hit(chapters, 4, .9), hit(chapters, 5, .8)]}) == (4, 5) and span_label(chapters, 4, 5) == "Sections 4–5"
+
+    def search(query, owners, scope, limit=8):
+        if "bleaching" in query:
+            return [hit(book, 41, .9), hit(book, 43, .85)]
+        if "fish" in query:
+            return [hit(chapters, 4, .9), hit(chapters, 5, .8)]
+        if "what is coral" in query:
+            return [hit(primer, 2, .9)]
+        return [hit(book, 41, .8), hit(chapters, 4, .7), hit(primer, 2, .6)]
+
+    graph = plan("how reefs recover", ["me"], None, search=search, max_detours=0, questions=["what is coral", "which fish graze the reef", "what happens after bleaching"])
+    reads = [step for step in graph["steps"] if step["kind"] == "read"]
+    assert [step["document"]["id"] for step in reads] == ["b2", "b3", "b1"], "readings follow the order of the questions, not the ranking"
+    assert [(step["page"], step["page_to"]) for step in reads] == [(1, 6), (4, 5), (40, 47)]
+    assert reads[0]["asks"] == ["what is coral"] and reads[2]["asks"] == ["what happens after bleaching"]
+    assert validate_graph(graph)["steps"][3]["page_to"] == 47
+
+
+def test_a_reader_lays_out_a_flow_by_hand_and_edits_it(client):
+    folder, docs = library(client)
+    made = client.post("/api/flows", json={"goal": "understand reef recovery", "title": "My reef path", "readings": [
+        {"document_id": docs["bleaching"]["id"], "note": "Start with what bleaching is."},
+        {"document_id": docs["whales"]["id"], "optional": True, "note": "Only if curious."},
+        {"document_id": docs["reef"]["id"], "page_from": 1, "page_to": 9},
+    ]})
+    assert made.status_code == 201, made.text
+    flow = made.json()
+    steps = flow["graph"]["steps"]
+    assert [step["kind"] for step in steps] == ["start", "read", "choice", "read", "read", "synthesize"]
+    assert flow["source"] == "reader" and flow["title"] == "My reef path" and flow["step_count"] == 4
+    first, side, last = (step for step in steps if step["kind"] == "read")
+    assert first["document"]["id"] == docs["bleaching"]["id"] and first["note"] == "Start with what bleaching is." and (first["page"], first["page_to"]) == (1, 1)
+    assert side.get("detour") is True and last["page_to"] == 1, "a range past the end of the document is pulled back"
+    fork = steps[2]
+    exits = [(edge["label"], edge["to"]) for edge in flow["graph"]["edges"] if edge["from"] == fork["id"]]
+    assert exits == [("Carry on", last["id"]), ("Go deeper", side["id"])]
+    assert {edge["to"] for edge in flow["graph"]["edges"] if edge["from"] == side["id"]} == {last["id"]}
+
+    client.post(f"/api/flows/{flow['id']}/steps/{first['id']}/toggle")
+    client.post(f"/api/flows/{flow['id']}/steps/{side['id']}/toggle")
+    edited = client.patch(f"/api/flows/{flow['id']}", json={"goal": "understand reef recovery well", "readings": [
+        {"id": last["id"], "document_id": docs["reef"]["id"]}, {"id": first["id"], "document_id": docs["bleaching"]["id"]}, {"document_id": docs["grazing"]["id"]}]}).json()
+    reads = [step for step in edited["graph"]["steps"] if step["kind"] == "read"]
+    assert [step["document"]["id"] for step in reads] == [docs["reef"]["id"], docs["bleaching"]["id"], docs["grazing"]["id"]]
+    assert reads[1]["id"] == first["id"] and edited["progress"] == [first["id"]], "a kept reading keeps its tick; a removed one loses it"
+    assert edited["goal"] == "understand reef recovery well" and "well" in edited["graph"]["steps"][-1]["query"]
+
+    assert client.post("/api/flows", json={"goal": "nothing to read", "readings": []}).status_code == 400
+    assert client.post("/api/flows", json={"goal": "all optional", "readings": [{"document_id": docs["reef"]["id"], "optional": True}]}).status_code == 400
+    assert client.post("/api/flows", json={"goal": "someone else's book", "readings": [{"document_id": "not-a-document"}]}).status_code == 404
+    as_friend()
+    assert client.post("/api/flows", json={"goal": "borrowing uninvited", "readings": [{"document_id": docs["reef"]["id"]}]}).status_code == 404
