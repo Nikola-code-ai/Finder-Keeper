@@ -4,6 +4,7 @@ Public GETs under /api/community need no sign-in. Everything that writes is your
 the owner's library only when its licence allows it (open licences, public domain, the starter notes); otherwise
 an open shelf shows the catalogue card and where to find the work.
 """
+import hashlib
 import inspect
 import re
 import threading
@@ -15,7 +16,9 @@ from sqlalchemy import func, select
 
 from . import flows as planner
 from .auth import current_email, current_owner
+from .config import settings
 from .database import (
+    Chunk,
     Comment,
     Document,
     Flow,
@@ -28,8 +31,10 @@ from .database import (
     Session,
     document_dict,
     now,
+    uid,
 )
 from .embeddings import embeddings
+from .storage import storage
 
 router = APIRouter()
 Owner = Annotated[str, Depends(current_owner)]
@@ -225,6 +230,65 @@ def open_document_file(document_id: str, download: bool = False):
         return document_file_response(document, download)
 
 
+# ---------- the public library (every open shelf, as one catalogue) ----------
+
+@router.get("/api/community/library")
+def public_library(user: Viewer, q: str = "", limit: int = 60):
+    """Every work on an open shelf, searchable by title, author and summary, so nobody has to find it twice."""
+    terms = [term for term in re.findall(r"[a-z0-9]+", q.lower()) if len(term) > 1][:8]
+    limit = max(1, min(limit, 120))
+    with Session() as session:
+        folders = session.scalars(select(Folder).where(Folder.published.is_(True)).order_by(Folder.published_at.desc())).all()
+        profiles = profiles_for(session, [folder.owner_id for folder in folders])
+        shelf_of = {}
+        for folder in folders:
+            for folder_id in shelf_ids(session, folder):
+                shelf_of[folder_id] = folder
+        documents = session.scalars(select(Document).where(Document.folder_id.in_(shelf_of), Document.status == "ready").order_by(Document.created_at.desc())).all() if shelf_of else []
+        mine = set(session.scalars(select(Document.content_hash).where(Document.owner_id == user)).all()) if user else set()
+        works, seen = [], set()
+        # The same work on two shelves is listed once; a copy that can be read here wins.
+        for document in sorted(documents, key=lambda item: not public_readable(item)):
+            if document.content_hash in seen:
+                continue
+            haystack = " ".join([document.title, " ".join(document.authors or []), document.summary or ""]).lower()
+            if terms and not all(term in haystack for term in terms):
+                continue
+            seen.add(document.content_hash)
+            shelf = shelf_of[document.folder_id]
+            works.append({**document_dict(document), "readable": public_readable(document), "kept": document.content_hash in mine, "yours": document.owner_id == user,
+                          "in_title": bool(terms) and all(term in document.title.lower() for term in terms),
+                          "shelf": {"id": shelf.id, "name": shelf.name, "href": f"/shelves/{shelf.id}"}, "author": profile_dict(profiles.get(shelf.owner_id))})
+        works.sort(key=lambda work: (not work["in_title"], not work["readable"]))
+        return {"works": works[:limit], "total": len(works), "shelves": [] if terms else [shelf_dict(session, folder, profiles) for folder in folders]}
+
+
+@router.post("/api/community/documents/{document_id}/keep", status_code=201)
+def keep_from_library(document_id: str, owner: Owner, email: Email):
+    """Take your own copy of an openly licensed work from the public library, already indexed, with no new search."""
+    with Session.begin() as session:
+        source = exposed_document(session, document_id)
+        existing = session.scalar(select(Document).where(Document.owner_id == owner, Document.content_hash == source.content_hash))
+        if existing:
+            return {"document": document_dict(existing), "already": True}
+        if session.scalar(select(func.count()).select_from(Document).where(Document.owner_id == owner)) >= settings.max_documents:
+            raise HTTPException(400, "Your library is full. Remove a document before keeping another.")
+        ensure_profile(session, owner, email)
+        copy_id = uid()
+        extension = "." + source.storage_key.rsplit(".", 1)[-1] if "." in source.storage_key.rsplit("/", 1)[-1] else ""
+        key = f"{hashlib.sha256(owner.encode()).hexdigest()[:24]}/{copy_id}{extension}"
+        storage.put(key, storage.get(source.storage_key), source.mime_type)
+        copy = Document(id=copy_id, owner_id=owner, storage_key=key, folder_id=None, status="ready",
+                        **{name: getattr(source, name) for name in ("title", "authors", "year", "kind", "page_count", "file_size", "filename", "mime_type", "content_hash", "source_url", "license", "summary", "embedding_model", "is_starter")})
+        session.add(copy)
+        session.flush()
+        for page in session.scalars(select(Page).where(Page.document_id == source.id)).all():
+            session.add(Page(document_id=copy_id, page_number=page.page_number, text=page.text))
+        for chunk in session.scalars(select(Chunk).where(Chunk.document_id == source.id)).all():
+            session.add(Chunk(document_id=copy_id, owner_id=owner, page_number=chunk.page_number, position=chunk.position, start_char=chunk.start_char, end_char=chunk.end_char, text=chunk.text, embedding=list(chunk.embedding), embedding_model=chunk.embedding_model))
+        return {"document": document_dict(copy), "already": False}
+
+
 # ---------- reading flows ----------
 
 def flow_dict(flow, session, progress=(), profiles=None):
@@ -254,34 +318,79 @@ def visible_flow(session, flow_id, user):
     return flow
 
 
+class ReadingInput(BaseModel):
+    """One reading in a flow laid out by hand: a document and the stretch of it to read."""
+    id: str | None = Field(default=None, max_length=40)
+    document_id: str = Field(min_length=1, max_length=36)
+    page_from: int | None = Field(default=None, ge=1)
+    page_to: int | None = Field(default=None, ge=1)
+    note: str = Field(default="", max_length=1000)
+    optional: bool = False
+
+
 class FlowBuildInput(BaseModel):
     goal: str = Field(min_length=3, max_length=500, pattern=r"\S")
     folder_id: str | None = None
     title: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=1000)
+    # The reader's questions, in the order they would learn them: the Keeper orders the readings to answer them in turn.
+    questions: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=planner.MAX_QUESTIONS)
+    # Given readings, the flow is laid out by hand and the Keeper plans nothing.
+    readings: list[ReadingInput] | None = Field(default=None, max_length=planner.MAX_READINGS)
 
 
 class FlowPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
+    goal: str | None = Field(default=None, min_length=3, max_length=500)
     description: str | None = Field(default=None, max_length=1000)
     published: bool | None = None
     graph: dict | None = None
+    readings: list[ReadingInput] | None = Field(default=None, max_length=planner.MAX_READINGS)
+
+
+def hand_graph(session, goal, readings, owner, email, reserved=()):
+    """Lay out a reader's own readings. Each document must be one they can read: theirs, lent to them, or open in the library."""
+    from .main import readable_document
+    documents = {}
+    for reading in readings:
+        if reading.document_id in documents:
+            continue
+        try:
+            document = readable_document(session, reading.document_id, owner, email)
+        except HTTPException:
+            document = exposed_document(session, reading.document_id)
+        documents[reading.document_id] = document_dict(document)
+    try:
+        return planner.by_hand(goal, [reading.model_dump() for reading in readings], documents, reserved)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @router.post("/api/flows", status_code=201)
 def build_flow(payload: FlowBuildInput, owner: Owner, email: Email):
-    """The Keeper reads the shelf and lays out a path. Branches are detours found by following each passage's own words."""
+    """The Keeper reads the shelf and lays out a path of readings, or the reader hands over a path of their own."""
+    goal = " ".join(payload.goal.split())
+    if payload.readings is not None:
+        with Session.begin() as session:
+            graph = hand_graph(session, goal, payload.readings, owner, email)
+            ensure_profile(session, owner, email)
+            count = sum(step["kind"] == "read" for step in graph["steps"])
+            flow = Flow(owner_id=owner, title=((payload.title or "").strip() or goal[0].upper() + goal[1:])[:200], goal=goal, description=(payload.description or "").strip() or f"{count} reading{'' if count == 1 else 's'}, laid out by hand.",
+                        folder_id=None, graph=graph, source="reader", model=None)
+            session.add(flow)
+            session.flush()
+            return flow_dict(flow, session)
     if not embeddings.loaded():
         raise HTTPException(503, embeddings.error or "The embedding model is warming up. Please try again in a moment.")
-    goal = " ".join(payload.goal.split())
     from .main import search_scope
     with Session() as session:
         owners, scope = search_scope(session, owner, email, payload.folder_id)
-    graph = planner.plan(goal, owners, scope)
+    graph = planner.plan(goal, owners, scope, questions=payload.questions)
     if not graph:
         raise HTTPException(404, "Nothing in this library speaks to that yet. Add documents about it, or find some online, then ask again.")
     graph, model = planner.embellish(graph, goal)
     title = (payload.title or "").strip() or graph.pop("title", None) or (goal[0].upper() + goal[1:])[:200]
-    description = graph.pop("description", None) or f"{sum(step['kind'] == 'read' for step in graph['steps'])} readings with {sum(step['kind'] == 'choice' for step in graph['steps'])} forks, laid out by the Keeper from your own shelf."
+    description = graph.pop("description", None) or f"{sum(step['kind'] == 'read' and not step.get('detour') for step in graph['steps'])} readings and {sum(step['kind'] == 'choice' for step in graph['steps'])} optional side readings, ordered by the Keeper from your own shelf."
     graph.pop("title", None)
     graph.pop("description", None)
     with Session.begin() as session:
@@ -344,6 +453,13 @@ def edit_flow(flow_id: str, payload: FlowPatch, owner: Owner, email: Email):
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from None
             flow.source = "edited"
+        if payload.goal is not None:
+            flow.goal = " ".join(payload.goal.split())
+        if payload.readings is not None:
+            flow.graph = hand_graph(session, flow.goal, payload.readings, owner, email, reserved=[step["id"] for step in flow.graph.get("steps", [])])
+            flow.source = "reader" if flow.source == "reader" else "edited"
+            kept = {step["id"] for step in flow.graph["steps"]}
+            session.execute(FlowProgress.__table__.delete().where(FlowProgress.flow_id == flow.id, FlowProgress.step_id.not_in(kept)))
         if payload.published is not None:
             if payload.published and not flow.published:
                 flow.published_at = now()

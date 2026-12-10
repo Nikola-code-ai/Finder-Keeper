@@ -24,5 +24,13 @@ export function ago(iso?: string | null) {
 export const KIND_LABEL: Record<FlowStep['kind'], string> = { start: 'Begin', read: 'Read', choice: 'Fork', synthesize: 'Synthesize', note: 'Note' };
 
 /** Where to send someone who wants the book a step points at but does not keep it: the library's Find Online, prefilled. */
-export const findHref = (title: string) => `/?view=library&mode=discover&q=${encodeURIComponent(title)}`;
+export const findHref = (title: string) => `/?view=find&mode=discover&q=${encodeURIComponent(title)}`;
 export const askHref = (query: string) => `/?view=synthesize&mode=ask&q=${encodeURIComponent(query)}`;
+
+/** How many pages or sections a reading step covers, in words: "16 pages", "2 sections". */
+export function readingLength(step: FlowStep) {
+  if (!step.page) return '';
+  const n = (step.page_to || step.page) - step.page + 1, word = (step.document?.kind || '').toUpperCase() === 'PDF' ? 'page' : 'section';
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+export const readingsOf = (steps: FlowStep[]) => steps.filter(st => st.kind === 'read' && !st.detour).length;

@@ -8,7 +8,9 @@ export interface ReaderProfile {
 }
 export type FlowStepKind = 'start' | 'read' | 'choice' | 'synthesize' | 'note';
 export interface FlowDocument { id: string; title: string; authors?: string[] | null; year?: number | null; kind?: string | null; page_count?: number | null; license?: string | null; source_url?: string | null; is_starter?: boolean | null; readable?: boolean }
-export interface FlowStep { id: string; kind: FlowStepKind; title: string; note?: string; document?: FlowDocument; page?: number; location?: string; excerpt?: string; query?: string; detour?: boolean }
+export interface FlowStep { id: string; kind: FlowStepKind; title: string; note?: string; document?: FlowDocument; page?: number; location?: string; excerpt?: string; query?: string; detour?: boolean;
+  /** A reading is a stretch of a book: page..page_to. asks are the reader's questions this reading answers. */
+  page_to?: number; asks?: string[] }
 export interface FlowEdge { from: string; to: string; label?: string }
 export interface FlowGraph { steps: FlowStep[]; edges: FlowEdge[] }
 export interface Flow {
@@ -17,6 +19,10 @@ export interface Flow {
   author: ReaderProfile; progress: string[]; step_count: number; done_count: number; complete: boolean; comment_count: number; reader_count: number; href: string;
 }
 export interface Shelf { id: string; name: string; color: string; description: string; published_at?: string | null; count: number; comment_count: number; author: ReaderProfile; href: string; documents?: (Document & { readable: boolean })[] }
+/** One work in the public library: a document on somebody's open shelf. */
+export interface LibraryWork extends Document { readable: boolean; kept: boolean; yours: boolean; shelf: { id: string; name: string; href: string }; author: ReaderProfile }
+/** One reading in a flow laid out by hand. */
+export interface ReadingDraft { key: string; id?: string; document_id: string; title?: string; page_count?: number; kind?: string; page_from: string; page_to: string; note: string; optional: boolean }
 export interface Review { id: string; document_id: string | null; work_key: string; title: string; authors: string[]; year?: number | null; rating: number; body: string; created_at: string; updated_at: string; author: ReaderProfile; href?: string | null }
 export type CommentTarget = 'shelf' | 'flow' | 'review';
 export interface Comment { id: string; target_kind: CommentTarget; target_id: string; body: string; created_at: string; author: ReaderProfile; owner_id: string }

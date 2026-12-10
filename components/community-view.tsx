@@ -16,7 +16,7 @@ export interface CommunityViewProps {
   onRefresh: () => void; onProfile: (profile: ReaderProfile) => void; onOpen: (doc: Document) => void; notify: (message: string) => void; onError: (message: string) => void;
 }
 type Tab = 'feed' | 'shelves' | 'flows' | 'reviews' | 'readers' | 'you';
-const TABS: { id: Tab; label: string }[] = [{ id: 'feed', label: 'Feed' }, { id: 'shelves', label: 'Open shelves' }, { id: 'flows', label: 'Flows' }, { id: 'reviews', label: 'Reviews' }, { id: 'readers', label: 'Readers' }, { id: 'you', label: 'You' }];
+const TABS: { id: Tab; label: string }[] = [{ id: 'feed', label: 'Feed' }, { id: 'shelves', label: 'Shelves' }, { id: 'flows', label: 'Flows' }, { id: 'reviews', label: 'Reviews' }, { id: 'readers', label: 'Readers' }, { id: 'you', label: 'You' }];
 
 export function Stars({ value, onChange, size = 15 }: { value: number; onChange?: (n: number) => void; size?: number }) {
   return <span className={s.stars} role={onChange ? 'radiogroup' : 'img'} aria-label={`${value} of 5 stars`}>
@@ -90,7 +90,7 @@ export default function CommunityView(p: CommunityViewProps) {
     catch (e) { fail(e, 'Could not follow this reader.'); }
   };
   const openShelf = async (folder: Folder, published: boolean) => {
-    try { await api(`/folders/${folder.id}/publish`, { method: 'POST', body: JSON.stringify({ published, description: shelfNotes[folder.id] ?? folder.description ?? '' }) }); p.onRefresh(); setShelves(null); p.notify(published ? `“${folder.name}” is open to the commons.` : `“${folder.name}” is yours alone again.`); }
+    try { await api(`/folders/${folder.id}/publish`, { method: 'POST', body: JSON.stringify({ published, description: shelfNotes[folder.id] ?? folder.description ?? '' }) }); p.onRefresh(); setShelves(null); p.notify(published ? `“${folder.name}” is in the public library.` : `“${folder.name}” is yours alone again.`); }
     catch (e) { fail(e, 'Could not change the shelf.'); }
   };
   const submitReview = async () => {
@@ -122,7 +122,7 @@ export default function CommunityView(p: CommunityViewProps) {
             <div><p className={s.feedLine}><Who who={item.author} /> {verb(item)} <a href={item.href}>{item.title}</a>{item.kind === 'review' && item.rating ? <Stars value={item.rating} size={12} /> : null}<small>{ago(item.at)}</small></p>{item.summary && <p className={s.feedSummary}>{item.summary}</p>}</div>
           </li>)}</ol>}
       </section>}
-      {tab === 'shelves' && <section aria-label="Open shelves">{shelves === null ? loading : shelves.length === 0 ? nothing('No open shelves yet.', 'Open one of your collections from the You tab.') : <div className={s.cards}>{shelves.map(sh => <ShelfCard key={sh.id} shelf={sh} />)}</div>}</section>}
+      {tab === 'shelves' && <section aria-label="Open shelves">{shelves === null ? loading : shelves.length === 0 ? nothing('No open shelves yet.', 'Add one of your collections from the Library screen.') : <div className={s.cards}>{shelves.map(sh => <ShelfCard key={sh.id} shelf={sh} />)}</div>}</section>}
       {tab === 'flows' && <section aria-label="Published flows">{flows === null ? loading : flows.length === 0 ? nothing('No published flows yet.', 'Build one on the Flows screen and publish it to the commons.') : <div className={s.cards}>{flows.map(f => <FlowCard key={f.id} flow={f} />)}</div>}</section>}
       {tab === 'reviews' && <section aria-label="Reviews">
         <form className={s.reviewForm} onSubmit={e => { e.preventDefault(); submitReview(); }} aria-labelledby="review-title">
@@ -157,7 +157,7 @@ export default function CommunityView(p: CommunityViewProps) {
           <p className={s.muted}>An open shelf lists a collection's catalogue for everyone. Full text opens only where the licence allows it (open licences, public domain, starter notes); other works show their card and where to find them.</p>
           {topFolders.length === 0 ? <p className={s.muted}>You have no collections yet.</p> : <ul className={s.shelfList}>{topFolders.map(f => <li key={f.id} data-open={!!f.published}>
             <div className={s.shelfRowTop}><strong>{f.published ? <Globe2 size={14} aria-label="Open" /> : <Lock size={14} aria-label="Closed" />} {f.name}</strong><small>{f.count} {f.count === 1 ? 'work' : 'works'}</small>
-              <button type="button" className={f.published ? s.ghost : s.amber} onClick={() => openShelf(f, !f.published)}>{f.published ? 'Close the shelf' : 'Open to the commons'}</button></div>
+              <button type="button" className={f.published ? s.ghost : s.amber} onClick={() => openShelf(f, !f.published)}>{f.published ? 'Take back from the Library' : 'Add to the public Library'}</button></div>
             <input className={s.input} value={shelfNotes[f.id] ?? f.description ?? ''} onChange={e => setShelfNotes(n => ({ ...n, [f.id]: e.target.value }))} onBlur={() => { if (f.published && (shelfNotes[f.id] ?? '') !== (f.description ?? '')) openShelf(f, true); }} maxLength={600} placeholder="A line about what is on this shelf" aria-label={`Description of ${f.name}`} />
             {f.published && <a className={s.textLink} href={`/shelves/${f.id}`}>See the open shelf <ArrowRight size={12} /></a>}
           </li>)}</ul>}

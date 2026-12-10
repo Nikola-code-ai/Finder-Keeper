@@ -1,17 +1,20 @@
 'use client';
 
-// The Stitch "Archival Scholar" design, as designed: Library home, Passages, Synthesize and the Collections catalogue.
+// The Stitch "Archival Scholar" design: a home that finds documents online, the public Library readers share, Passages,
+// Synthesize, the reader's own Collections, reading Flows and the Community. Light and dark share one set of tokens.
 // Additions: faint line doodles in the margins (Finder the spider, cobwebs, books caught in webs), and the two
 // characters as clickable guides in the corner: Finder explains gathering, Keeper explains storing and search.
 import { useEffect, useMemo, useState, type RefObject } from 'react';
-import { ArrowRight, ArrowUp, BookOpen, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy, Ellipsis, FolderPlus, Globe2, Link as LinkIcon, LoaderCircle, Pencil, Plus, Quote, Search, ShieldCheck, Sparkles, Upload, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, BookOpen, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy, Ellipsis, FolderPlus, Globe2, Library, Link as LinkIcon, LoaderCircle, Moon, Pencil, Plus, Quote, Search, ShieldCheck, Sparkles, Sun, Upload, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { KeeperActivity } from '@/lib/keeper-choreography';
-import type { Discovery, DiscoveryKind, Document, Folder, Job, ReaderProfile, SearchMode, SearchResult, SharedCollection, Status } from '@/lib/types';
+import { useTheme } from '@/lib/theme';
+import type { Discovery, DiscoveryKind, Document, Folder, Job, LibraryWork, ReaderProfile, SearchMode, SearchResult, SharedCollection, Status } from '@/lib/types';
 import DiscoveryResults from './discovery-results';
 import Guides from './guides';
 import FlowsView from './flows-view';
 import CommunityView from './community-view';
+import PublicLibrary, { useLibraryActions } from './public-library';
 import { BookInWeb, BookStack, Dangler, SpiderGlyph, WebCorner } from './spider-bits';
 import { Bookcase, Dust, HangingLamp, LoosePages } from './library-doodles';
 import styles from './workspace.module.css';
@@ -19,7 +22,7 @@ import styles from './workspace.module.css';
 export interface WorkspaceProps {
   activity: KeeperActivity; paused: boolean; onPause: () => void; onHelp: () => void;
   status: Status | null; signedOut: boolean; loading: boolean; loadError: string; reconnecting: boolean; onReconnect: () => void; onSignIn: () => void; signInLabel?: string; userName?: string | null;
-  profile: ReaderProfile | null; onProfile: (profile: ReaderProfile) => void; onPublishFolder: (folder: Folder, published: boolean) => void; onRefresh: () => void; notify: (message: string) => void; onError: (message: string) => void;
+  profile: ReaderProfile | null; onProfile: (profile: ReaderProfile) => void; onPublishFolder: (folder: Folder, published: boolean, description?: string) => Promise<void> | void; onRefresh: () => void; notify: (message: string) => void; onError: (message: string) => void;
   folders: Folder[]; documents: Document[]; shared: SharedCollection[]; folder: string | null; onFolder: (id: string | null) => void;
   mode: SearchMode; onMode: (mode: SearchMode) => void; query: string; onQuery: (value: string) => void; onSubmit: (text?: string, mode?: SearchMode) => void; inputRef: RefObject<HTMLInputElement | null>;
   busy: boolean; locked: boolean; job: Job | null;
@@ -33,9 +36,11 @@ export interface WorkspaceProps {
   onCopy: (text: string) => void;
 }
 
-type View = 'library' | 'passages' | 'synthesize' | 'collections' | 'flows' | 'community';
-// On a phone the six sections share a 58px bar, so each has a short name too.
-const NAV: { id: View; label: string; short: string }[] = [{ id: 'library', label: 'Library', short: 'Library' }, { id: 'passages', label: 'Passages', short: 'Passages' }, { id: 'synthesize', label: 'Synthesize', short: 'Ask' }, { id: 'collections', label: 'Collections', short: 'Catalog' }, { id: 'flows', label: 'Flows', short: 'Flows' }, { id: 'community', label: 'Community', short: 'Commons' }];
+// Each screen owns one job, so no two places on a page offer the same choice. The home finds new documents online;
+// Library is what readers have shared; Passages and Synthesize work on what you keep; Collections is your own shelf.
+type View = 'find' | 'library' | 'passages' | 'synthesize' | 'collections' | 'flows' | 'community';
+// On a phone the sections share a 58px bar, so each has a short name too.
+const NAV: { id: View; label: string; short: string }[] = [{ id: 'find', label: 'Find', short: 'Find' }, { id: 'library', label: 'Library', short: 'Library' }, { id: 'passages', label: 'Passages', short: 'Recall' }, { id: 'synthesize', label: 'Synthesize', short: 'Ask' }, { id: 'collections', label: 'Collections', short: 'Mine' }, { id: 'flows', label: 'Flows', short: 'Flows' }, { id: 'community', label: 'Community', short: 'People' }];
 const VIEWS = new Set<string>(NAV.map(n => n.id));
 const MODES: { id: SearchMode; label: string; icon: typeof Globe2; placeholder: string; hint: string }[] = [
   { id: 'search', label: 'Recall Passages', icon: Quote, placeholder: 'Search passages, ideas, or titles across your archive…', hint: 'Passage search by words and meaning' },
@@ -119,7 +124,9 @@ function PassageViewer({ match, folderName, onOpenReader, onCopy }: { match: Sea
 }
 
 export default function Workspace(p: WorkspaceProps) {
-  const [view, setView] = useState<View>('library');
+  const [view, setView] = useState<View>('find');
+  const [theme, toggleTheme] = useTheme();
+  const [libraryHits, setLibraryHits] = useState<LibraryWork[]>([]);
   const [active, setActive] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
   const [type, setType] = useState<TypeFilter>('all');
@@ -141,19 +148,30 @@ export default function Workspace(p: WorkspaceProps) {
   useEffect(() => { setPage(1); }, [type, sort, filter, p.folder]);
   // A link from the commons may open a screen directly: /?view=flows, /?view=community.
   useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get('view');
-    if (wanted && VIEWS.has(wanted)) setView(wanted as View);
+    const params = new URLSearchParams(window.location.search), wanted = params.get('view');
+    // Older links said view=library for the home; with a search attached they still mean "find this online".
+    if (wanted === 'library' && params.get('mode') === 'discover') setView('find');
+    else if (wanted && VIEWS.has(wanted)) setView(wanted as View);
   }, []);
+  // Before the web is searched, the public library is: whatever a reader already shared is offered first.
+  useEffect(() => {
+    if (p.mode !== 'discover' || !p.submitted) { setLibraryHits([]); return; }
+    let live = true;
+    api<{ works: LibraryWork[] }>(`/community/library?limit=5&q=${encodeURIComponent(p.submitted)}`).then(v => { if (live) setLibraryHits(v.works); }).catch(() => { if (live) setLibraryHits([]); });
+    return () => { live = false; };
+  }, [p.mode, p.submitted]);
+  const libraryActions = useLibraryActions({ documents: p.documents, onOpen: doc => p.onOpen(doc), onRefresh: p.onRefresh, notify: p.notify, onError: p.onError });
 
-  // Each screen owns one job: Passages recalls, Synthesize asks, the Library home finds online too.
+  // Each screen owns one job: the home finds online, Passages recalls, Synthesize asks.
   const go = (next: View) => {
     setView(next); setAddOpen(false);
+    if (next === 'find' && p.mode !== 'discover') p.onMode('discover');
     if (next === 'passages' && p.mode !== 'search') p.onMode('search');
     if (next === 'synthesize' && p.mode !== 'ask') p.onMode('ask');
     window.scrollTo({ top: 0 });
   };
   const submit = (text?: string, mode: SearchMode = p.mode) => {
-    if (mode === 'search') setView('passages'); else if (mode === 'ask') setView('synthesize'); else setView('library');
+    if (mode === 'search') setView('passages'); else if (mode === 'ask') setView('synthesize'); else setView('find');
     if (text !== undefined) p.onQuery(text);
     p.onSubmit(text, mode);
     window.scrollTo({ top: 0 });
@@ -195,33 +213,34 @@ export default function Workspace(p: WorkspaceProps) {
   };
 
   const recent = [...p.documents].sort((a, b) => b.created_at.localeCompare(a.created_at)).filter(d => !p.folder || d.folder_id === p.folder);
-  const libraryView = <>
+  const findView = <>
     <section className={styles.hero}>
       <h1>What are we looking for?</h1>
-      <p>Find documents, recall passages across them, and synthesize answers from your own research.</p>
-      <div className={styles.modes} role="tablist" aria-label="Search mode">
-        {MODES.map(m => { const Icon = m.icon; return <button key={m.id} role="tab" aria-selected={p.mode === m.id} disabled={p.busy} onClick={() => p.onMode(m.id)}><Icon size={15} aria-hidden="true" />{m.label}</button>; })}
+      <p>Search the web for free, full-text books and papers. Anything a reader has already shared in the Library comes up first.</p>
+      <div className={styles.heroSearch}>{searchBar('hero')}</div>
+      <div className={styles.hint}><span>{modeInfo.hint}</span><span className={styles.stateLine} data-tone={state.tone} role="status">{state.text}</span></div>
+      <div className={styles.chips} role="group" aria-label="Kind of document">
+        {KINDS.map(k => <button key={k.id} aria-pressed={p.discoveryKind === k.id} disabled={p.busy} onClick={() => p.onDiscoveryKind(k.id)}>{k.label}</button>)}
       </div>
-      {searchBar('hero')}
-      <div className={styles.hint}><span>{modeInfo.hint}{p.mode !== 'discover' && selected ? ` · ${selected.name} only` : ''}</span><span className={styles.stateLine} data-tone={state.tone} role="status">{state.text}</span></div>
-      <div className={styles.chips} role="group" aria-label={p.mode === 'discover' ? 'Kind of document' : 'Where to look'}>
-        {p.mode === 'discover' ? KINDS.map(k => <button key={k.id} aria-pressed={p.discoveryKind === k.id} disabled={p.busy} onClick={() => p.onDiscoveryKind(k.id)}>{k.label}</button>)
-          : <><button aria-pressed={!p.folder} onClick={() => p.onFolder(null)} disabled={blocked}>All Sources</button>{top.slice(0, 5).map(f => <button key={f.id} aria-pressed={p.folder === f.id} onClick={() => p.onFolder(p.folder === f.id ? null : f.id)}>{f.name}</button>)}</>}
-      </div>
+      <p className={styles.elsewhere}>Looking in what you already keep? <button onClick={() => go('passages')}><Quote size={13} aria-hidden="true" /> Recall a passage</button> or <button onClick={() => go('synthesize')}><Sparkles size={13} aria-hidden="true" /> ask a question</button>. Browsing what others found? <button onClick={() => go('library')}><Library size={13} aria-hidden="true" /> Open the Library</button>.</p>
     </section>
     <hr className={styles.rule} />
     {gate || (p.mode === 'discover' && (p.busy || p.discoveries) ? <section className={styles.section} aria-label="Found online">
+      {libraryHits.length > 0 && <div className={styles.already}>
+        <div className={styles.sectionHead}><h2>Already in the Library <small>({libraryHits.length} shared by readers, no search needed)</small></h2><button className={styles.link} onClick={() => go('library')}>Open the Library <ArrowRight size={14} /></button></div>
+        <ul className={styles.alreadyList}>{libraryHits.map(work => libraryActions.row(work, title => submit(title, 'discover')))}</ul>
+      </div>}
       <div className={styles.sectionHead}><h2>{p.busy ? 'Searching public sources' : 'Found online'} {!p.busy && <small>(for “{p.submitted}”)</small>}</h2><button className={styles.link} onClick={p.onClear}>Back to the shelf <ArrowRight size={14} /></button></div>
       {p.busy ? working('Checking public sources.', 'Each copy is checked for real full text, so this can take a little longer.') : <div className={styles.discoveries}>
         {p.discoveryNotice && <details className={styles.notice}><summary>Notes from the search</summary><p>{p.discoveryNotice}</p></details>}
         <DiscoveryResults results={p.discoveries || []} unavailable={p.unavailable} showUnavailable={p.showUnavailable} onToggle={p.onToggleUnavailable} disabled={p.locked} onKeep={p.onKeep} onPermission={p.onPermission} />
       </div>}
     </section> : <section className={styles.section} aria-labelledby="shelf-title">
-      <div className={styles.sectionHead}><h2 id="shelf-title">Archival Shelf <small>({Math.min(8, recent.length)} recently added{selected ? ` · ${selected.name}` : ''})</small></h2><button className={styles.link} onClick={() => go('collections')}>View Catalog <ArrowRight size={14} /></button></div>
+      <div className={styles.sectionHead}><h2 id="shelf-title">Recently kept <small>({Math.min(8, recent.length)} recently added{selected ? ` · ${selected.name}` : ''})</small></h2><button className={styles.link} onClick={() => go('collections')}>All your collections <ArrowRight size={14} /></button></div>
       {recent.length ? <ul className={styles.shelfList}>{recent.slice(0, 8).map(row)}</ul> : <div className={styles.empty}>
         <WebCorner corner="top-left" size={60} className={styles.emptyWeb} /><SpiderGlyph size={22} eyes={false} />
-        <h3>{selected ? 'This collection is empty.' : 'Nothing on the shelf yet.'}</h3><p>Upload a PDF, EPUB or text file, or find a free copy online.</p>
-        <div className={styles.emptyActions}><button className={styles.primary} onClick={p.onUpload}><Upload size={15} /> Upload a document</button><button className={styles.ghost} onClick={() => p.onMode('discover')}><Globe2 size={15} /> Find online</button></div>
+        <h3>{selected ? 'This collection is empty.' : 'Nothing on the shelf yet.'}</h3><p>Search above for a free copy online, browse what readers have shared, or upload a PDF, EPUB or text file.</p>
+        <div className={styles.emptyActions}><button className={styles.primary} onClick={() => go('library')}><Library size={15} /> Browse the Library</button><button className={styles.ghost} onClick={p.onUpload}><Upload size={15} /> Upload a document</button></div>
       </div>}
     </section>)}
   </>;
@@ -278,7 +297,7 @@ export default function Workspace(p: WorkspaceProps) {
   const pages = Math.max(1, Math.ceil(shelf.length / PAGE)), pageNow = Math.min(page, pages);
   const collectionsView = <>
     <div className={styles.catalogHead}>
-      <h1>{selected ? selected.name : 'Library'} <small>{p.loading ? '…' : `${shelf.length} ${shelf.length === 1 ? 'source' : 'sources'}`}</small></h1>
+      <h1>{selected ? selected.name : 'Your collections'} <small>{p.loading ? '…' : `${shelf.length} ${shelf.length === 1 ? 'source' : 'sources'}`}</small></h1>
       <label className={styles.filter}><Search size={15} aria-hidden="true" /><span className="visually-hidden">Filter by title or author</span><input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Filter the catalog…" />{filter && <button aria-label="Clear filter" onClick={() => setFilter('')}><X size={14} /></button>}</label>
     </div>
     <div className={styles.collectionStrip} role="group" aria-label="Collections">
@@ -286,7 +305,7 @@ export default function Workspace(p: WorkspaceProps) {
       {p.folders.map(f => <button key={f.id} aria-pressed={p.folder === f.id} onClick={() => p.onFolder(p.folder === f.id ? null : f.id)}>{f.parent_id ? <span aria-hidden="true">›</span> : null}{f.name} <small>{f.count}</small></button>)}
       <button className={styles.newCollection} onClick={() => p.onEditFolder('new')} disabled={blocked}><FolderPlus size={14} /> New collection</button>
     </div>
-    {selected && <div className={styles.collectionTools}><button className={styles.textButton} onClick={() => p.onEditFolder(selected)}><Pencil size={13} /> Edit collection</button>{!selected.parent_id && <button className={styles.textButton} onClick={() => p.onShare(selected)}><LinkIcon size={13} /> Lend to a friend</button>}{!selected.parent_id && <button className={styles.textButton} onClick={() => p.onPublishFolder(selected, !selected.published)}><Globe2 size={13} /> {selected.published ? 'Close the open shelf' : 'Open to the commons'}</button>}{selected.published && <a className={styles.textButton} href={`/shelves/${selected.id}`}>See the open shelf <ArrowRight size={13} /></a>}</div>}
+    {selected && <div className={styles.collectionTools}><button className={styles.textButton} onClick={() => p.onEditFolder(selected)}><Pencil size={13} /> Edit collection</button>{!selected.parent_id && <button className={styles.textButton} onClick={() => p.onShare(selected)}><LinkIcon size={13} /> Lend to a friend</button>}{!selected.parent_id && <button className={styles.textButton} onClick={() => p.onPublishFolder(selected, !selected.published)}><Globe2 size={13} /> {selected.published ? 'Take back from the Library' : 'Add to the public Library'}</button>}{selected.published && <a className={styles.textButton} href={`/shelves/${selected.id}`}>See it in the Library <ArrowRight size={13} /></a>}</div>}
     {p.shared.length > 0 && !p.folder && <div className={styles.lent}><span>Lent to you</span>{p.shared.map(s => <button key={s.id} onClick={() => s.documents[0] && p.onOpen(s.documents[0])} title={`Lent by ${s.owner_email}, read-only`}>{s.name} <small>{s.count}</small></button>)}</div>}
     <div className={styles.tabsRow}>
       <div className={styles.tabs} role="group" aria-label="Type">{TYPES.map(t => <button key={t.id} aria-pressed={type === t.id} onClick={() => setType(t.id)}>{t.label}</button>)}</div>
@@ -324,7 +343,7 @@ export default function Workspace(p: WorkspaceProps) {
     </div>
 
     <header className={styles.header}>
-      <a className={styles.brand} href="/" onClick={e => { e.preventDefault(); go('library'); }}>
+      <a className={styles.brand} href="/" onClick={e => { e.preventDefault(); go('find'); }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/icon.svg" alt="" width={30} height={30} />
         <span>Finder &amp; Keeper</span><i aria-hidden="true">•</i><small>A quiet research library</small>
@@ -341,13 +360,16 @@ export default function Workspace(p: WorkspaceProps) {
               <button onClick={() => { setAddOpen(false); p.onEditFolder('new'); }}><FolderPlus size={15} /><span>New collection<small>group documents that belong together</small></span></button>
             </div></>}
         </div>
+        <button className={styles.iconButton} onClick={toggleTheme} aria-label={theme === 'light' ? 'Switch to the dark theme' : 'Switch to the light theme'} title={theme === 'light' ? 'Dark theme' : 'Light theme'}>{theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}</button>
         <button className={styles.iconButton} onClick={p.onHelp} aria-label="How the library works" title="How the library works"><CircleHelp size={18} /></button>
         <span className={styles.avatar} title={p.userName || 'Your library'}>{(p.userName || 'K').slice(0, 1).toUpperCase()}</span>
       </div>
     </header>
 
     <main className={styles.main} id="main" data-view={view}>
-      {view === 'library' ? libraryView : view === 'passages' ? passagesView : view === 'synthesize' ? synthesizeView : view === 'collections' ? collectionsView
+      {view === 'find' ? findView : view === 'library' ? <PublicLibrary folders={p.folders} documents={p.documents} blocked={blocked} gate={gate} onPublishFolder={p.onPublishFolder} onNewCollection={() => p.onEditFolder('new')} onCollections={() => go('collections')}
+          onOpen={doc => p.onOpen(doc)} onFind={title => submit(title, 'discover')} onRefresh={p.onRefresh} notify={p.notify} onError={p.onError} />
+        : view === 'passages' ? passagesView : view === 'synthesize' ? synthesizeView : view === 'collections' ? collectionsView
         : view === 'flows' ? <FlowsView folders={p.folders} documents={p.documents} blocked={blocked} gate={gate} embeddingReady={p.status?.embedding_ready !== false} viewerHandle={p.profile?.handle || null}
           onOpen={p.onOpen} onFind={title => submit(title, 'discover')} onAsk={query => submit(query, 'ask')} onCopy={p.onCopy} notify={p.notify} onError={p.onError} />
         : <CommunityView folders={p.folders} documents={p.documents} blocked={blocked} gate={gate} viewerHandle={p.profile?.handle || null} onRefresh={p.onRefresh} onProfile={p.onProfile} onOpen={doc => p.onOpen(doc)} notify={p.notify} onError={p.onError} />}
@@ -357,6 +379,7 @@ export default function Workspace(p: WorkspaceProps) {
       <span>Finder &amp; Keeper <i aria-hidden="true">•</i> <b data-ready={!!p.status?.embedding_ready} aria-hidden="true" /> {p.status?.auth_required ? 'Private cloud library' : 'Local library active'}</span>
       <span>{p.documents.length} documents <i aria-hidden="true">•</i> {p.folders.length} collections{p.status?.embedding_model ? <> <i aria-hidden="true">•</i> {p.status.embedding_model}</> : null}</span>
     </footer>
+    {libraryActions.reader}
     <Guides status={p.status} busy={p.busy || p.activity.active} paused={p.paused} mode={p.mode} />
   </div>;
 }

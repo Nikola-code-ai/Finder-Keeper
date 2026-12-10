@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import './reader.css';
+import { THEME_SCRIPT } from '@/lib/theme-script';
 import { DM_Sans, Bangers, Comic_Neue, EB_Garamond, Newsreader, Inter, JetBrains_Mono } from 'next/font/google';
 const sans = DM_Sans({ subsets: ['latin'], variable: '--font-sans' });
 const manga = Bangers({ weight: '400', subsets: ['latin'], variable: '--font-manga', display: 'swap' });
@@ -16,5 +17,5 @@ export const metadata: Metadata = {
   description: 'Find a good read. Keep a good idea. Your personal document library, with a little help from the Keeper.',
 };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return <html lang="en" className={`${sans.variable} ${manga.variable} ${lettering.variable} ${academic.variable} ${newsreader.variable} ${inter.variable} ${mono.variable}`}><body>{children}</body></html>;
+  return <html lang="en" className={`${sans.variable} ${manga.variable} ${lettering.variable} ${academic.variable} ${newsreader.variable} ${inter.variable} ${mono.variable}`} suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /></head><body>{children}</body></html>;
 }
